@@ -159,9 +159,15 @@ test('createRound/updateRound requests include activeFrom/activeThru (null when 
   assert.match(panel, /activeThru: timing\.activeThru \|\| null,/);
 });
 
-test('editing an existing Round populates Date From/Date Thru from it', () => {
-  assert.match(panel, /activeFrom: round\.active_from \?\? '',/);
-  assert.match(panel, /activeThru: round\.active_thru \?\? '',/);
+test('editing an existing Round populates Date From/Date Thru from it (date part only: the API may send a full timestamp)', () => {
+  assert.match(panel, /activeFrom: dateOnly\(round\.active_from\),/);
+  assert.match(panel, /activeThru: dateOnly\(round\.active_thru\),/);
+});
+
+test('Date From/Thru are read as a calendar date part everywhere: badge, edit form and the Active / History split', () => {
+  assert.match(panel, /function dateOnly\(value: string \| null \| undefined\): string \{\s*return value \? value\.slice\(0, 10\) : '';\s*\}/);
+  assert.match(panel, /const \[y, m, d\] = dateOnly\(dateStr\)\.split\('-'\)\.map\(Number\);/);
+  assert.match(panel, /dateOnly\(round\.active_thru\) < todayLocal/);
 });
 
 test('the Rounds list badge shows the active date range when one is configured', () => {
