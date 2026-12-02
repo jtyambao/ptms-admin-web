@@ -284,10 +284,16 @@ function DateRangeField({ activeFrom, activeThru, onChange }: {
   );
 }
 
+// The API may send Date From/Thru as 'YYYY-MM-DD' or as a full timestamp
+// ('2026-11-20T00:00:00.000Z'); only the calendar date part is meaningful.
+function dateOnly(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : '';
+}
+
 function formatBadgeDate(dateStr: string): string {
   // 'YYYY-MM-DD' parsed as a plain calendar date, not a UTC instant — new
   // Date('YYYY-MM-DD') would shift a day off in timezones behind UTC.
-  const [y, m, d] = dateStr.split('-').map(Number);
+  const [y, m, d] = dateOnly(dateStr).split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
@@ -379,8 +385,8 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
       // until the admin makes an explicit choice, rather than silently
       // discarding day_of_month the moment they save any other change.
       daysOfWeek: round.days_of_week ? String(round.days_of_week) : round.day_of_month ? '0' : '',
-      activeFrom: round.active_from ?? '',
-      activeThru: round.active_thru ?? '',
+      activeFrom: dateOnly(round.active_from),
+      activeThru: dateOnly(round.active_thru),
     });
     setError('');
     setEditTarget(round);
@@ -450,7 +456,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
   // Thru) in History - both newest first.
   const [roundsTab, setRoundsTab] = useState<'active' | 'history'>('active');
   const todayLocal = new Date().toLocaleDateString('en-CA');
-  const isCurrent = (round: ManagedRound) => round.is_active && !(round.active_thru && round.active_thru < todayLocal);
+  const isCurrent = (round: ManagedRound) => round.is_active && !(round.active_thru && dateOnly(round.active_thru) < todayLocal);
   const newestFirst = (a: ManagedRound, b: ManagedRound) => b.id - a.id;
   const activeRounds = rounds.filter(isCurrent).sort(newestFirst);
   const historyRounds = rounds.filter((round) => !isCurrent(round)).sort(newestFirst);
