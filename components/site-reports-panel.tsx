@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle, BookText, ClipboardList, Eye, ImageOff, Lock, PhoneCall, ShieldAlert, UserCheck, Users } from 'lucide-react';
+import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ExpandableText, ShowMore, useShowMore } from '@/components/page-layout';
 import { Badge } from '@/components/ui/badge';
@@ -145,6 +146,7 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
       <div>
         <p className="text-xs font-bold uppercase tracking-[.14em] text-[#e86405]">View only</p>
         <h2 id="reports-heading" className="mt-1 text-xl font-black">Reports</h2>
+        <Link href={`/sites/${siteId}/report`} className="mt-2 inline-flex h-9 items-center rounded-lg border px-3 text-sm font-bold hover:bg-accent">Printable day report</Link>
         <p className="mt-2 text-sm text-muted-foreground">
           Each report loads on its own, so one problem will not hide the others.
         </p>

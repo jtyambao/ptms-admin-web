@@ -105,7 +105,7 @@ export function PortalShell({
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-white/10 bg-[#111] text-white transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 print:hidden flex-col border-r border-white/10 bg-[#111] text-white transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div className="flex h-20 items-center justify-between border-b border-white/10 px-5">
           <OfficialBrand />
@@ -159,8 +159,8 @@ export function PortalShell({
           </Button>
         </div>
       </aside>
-      <section className="min-h-screen lg:pl-64">
-        <div className="sticky top-0 z-20">
+      <section className="min-h-screen lg:pl-64 print:pl-0">
+        <div className="sticky top-0 z-20 print:hidden">
           <IncomingSosBanner />
           <header className="flex h-16 items-center border-b bg-background/90 px-4 backdrop-blur sm:h-20 sm:px-8">
             <Button
