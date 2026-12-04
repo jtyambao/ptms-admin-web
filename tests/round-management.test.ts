@@ -175,3 +175,33 @@ test('the Rounds list badge shows the active date range when one is configured',
   assert.match(panel, /From \$\{formatBadgeDate\(round\.active_from\)\}/);
   assert.match(panel, /Until \$\{formatBadgeDate\(round\.active_thru\)\}/);
 });
+
+// Round alarm device (owner request 2026-12-05, backend sql/061): the admin picks which registered device of the Site
+// sounds a round's alarm.
+test('the round form lets the admin pick the alarm device, defaulting to every device', () => {
+  assert.match(panel, /htmlFor="round-alarm-device"/);
+  assert.match(panel, /<option value="">All devices at this Site<\/option>/);
+  assert.match(panel, /devices\.filter\(\(d\) => d\.is_active\)/);
+  assert.match(panel, /managementApi\.listDevices\(session\.api, siteId\)\.catch\(\(\) => \[\] as SiteDevice\[\]\)/);
+});
+
+test('create sends the alarm device only when one is picked; edit only when the choice changed', () => {
+  assert.match(panel, /\.\.\.\(timing\.alarmDevice \? \{ alarmSiteDeviceId: Number\(timing\.alarmDevice\) \} : \{\}\)/);
+  assert.match(panel, /timing\.alarmDevice !== alarmDeviceOf\(editTarget, devices\)/);
+  assert.match(panel, /alarmSiteDeviceId: timing\.alarmDevice \? Number\(timing\.alarmDevice\) : null/);
+  // timingRequest() itself must not carry it, or every edit would rewrite the column.
+  const timingRequestBody = panel.slice(panel.indexOf('function timingRequest'), panel.indexOf('function friendlySeconds'));
+  assert.doesNotMatch(timingRequestBody, /alarmSiteDeviceId/);
+});
+
+test('a chosen device that is no longer active opens as All devices, and the list shows an Alarm badge for an active one', () => {
+  assert.match(panel, /function alarmDeviceOf/);
+  assert.match(panel, /d\.is_active && String\(d\.id\) === String\(id\)/);
+  assert.match(panel, /Alarm: \{alarmDeviceLabel\(round, devices\)\}/);
+});
+
+test('the API client types carry the alarm device on rounds and on save', () => {
+  const types = readFileSync(new URL('../lib/ptms-api.ts', import.meta.url), 'utf8');
+  assert.match(types, /alarm_site_device_id\?: number \| string \| null;/);
+  assert.match(types, /alarmSiteDeviceId\?: number \| null;/);
+});
