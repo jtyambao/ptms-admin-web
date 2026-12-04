@@ -500,6 +500,8 @@ export type ManagedRound = {
   // a Round created before this change keeps working unchanged.
   active_from: string | null;
   active_thru: string | null;
+  // The one registered device that sounds this Round's alarm (backend sql/061); null/absent = every device of the Site.
+  alarm_site_device_id?: number | string | null;
   is_active: boolean;
   stops: RoundStop[];
 };
@@ -517,6 +519,8 @@ export type SaveRoundRequest = {
   dayOfMonth?: number | null;
   activeFrom?: string | null;
   activeThru?: string | null;
+  // site_devices.id of the one device that alarms; null = every device of the Site. Send it only when it changes.
+  alarmSiteDeviceId?: number | null;
 };
 
 // Schedules visibility (branch release/dry-run-ops) — mirrors

@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { ApiRequestError } from '@/lib/authenticated-api';
 import { managementApi } from '@/lib/management-api';
 import { canManageSiteOperations } from '@/lib/site-operations';
-import type { ManagedCheckpoint, ManagedRound, RoundStatus } from '@/lib/ptms-api';
+import type { ManagedCheckpoint, ManagedRound, RoundStatus, SiteDevice } from '@/lib/ptms-api';
 import { useSession } from '@/lib/session-provider';
 
 // Dry-run fix (branch release/dry-run-ops) — replaces the prior "not yet
@@ -325,6 +325,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
   const [rounds, setRounds] = useState<ManagedRound[]>([]);
   const [checkpoints, setCheckpoints] = useState<ManagedCheckpoint[]>([]);
   const [status, setStatus] = useState<RoundStatus | null>(null);
+  const [devices, setDevices] = useState<SiteDevice[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -342,14 +343,17 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
     if (!canView || session.status !== 'authenticated') return;
     setLoading(true);
     try {
-      const [roundRows, checkpointRows, statusRow] = await Promise.all([
+      const [roundRows, checkpointRows, statusRow, deviceRows] = await Promise.all([
         managementApi.listRounds(session.api, siteId),
         managementApi.listCheckpoints(session.api, siteId),
         managementApi.getRoundStatus(session.api, siteId),
+        // Only feeds the "Alarm device" choice: a failure here must not hide the rounds themselves.
+        managementApi.listDevices(session.api, siteId).catch(() => [] as SiteDevice[]),
       ]);
       setRounds(roundRows);
       setCheckpoints(checkpointRows);
       setStatus(statusRow);
+      setDevices(deviceRows);
       setError('');
     } catch (reason) {
       setError(reason instanceof ApiRequestError ? reason.message : operationError);
@@ -387,6 +391,8 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
       daysOfWeek: round.days_of_week ? String(round.days_of_week) : round.day_of_month ? '0' : '',
       activeFrom: dateOnly(round.active_from),
       activeThru: dateOnly(round.active_thru),
+      // A chosen device that is no longer active shows as "All devices" - which is what the backend does for it too.
+      alarmDevice: alarmDeviceOf(round, devices),
     });
     setError('');
     setEditTarget(round);
@@ -414,6 +420,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
         dueIntervalMinutes: Number(interval),
         checkpointIds: selectedCheckpointIds,
         ...timingRequest(timing),
+        ...(timing.alarmDevice ? { alarmSiteDeviceId: Number(timing.alarmDevice) } : {}),
       });
       setCreateOpen(false);
       await refresh();
@@ -432,6 +439,10 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
         dueIntervalMinutes: Number(interval),
         checkpointIds: selectedCheckpointIds,
         ...timingRequest(timing),
+        // Sent only when the choice changed, so editing anything else never touches it.
+        ...(timing.alarmDevice !== alarmDeviceOf(editTarget, devices)
+          ? { alarmSiteDeviceId: timing.alarmDevice ? Number(timing.alarmDevice) : null }
+          : {}),
       });
       setEditTarget(null);
       await refresh();
@@ -567,6 +578,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
                         <Badge variant={isCurrent(round) ? 'secondary' : 'outline'}>{isCurrent(round) ? 'Active' : round.is_active ? 'Ended' : 'Deleted'}</Badge>
                         <Badge variant="outline">{frequencyBadgeLabel(round.due_interval_minutes)}</Badge>
                         {formatTiming(round).map((part) => <Badge key={part} variant="outline">{part}</Badge>)}
+                        {alarmDeviceLabel(round, devices) && <Badge variant="outline">Alarm: {alarmDeviceLabel(round, devices)}</Badge>}
                         {hasInactiveStop && (
                           <Badge variant="outline" className="border-red-400 text-red-700 dark:text-red-400">
                             Includes a deleted checkpoint
@@ -604,6 +616,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
         description="Pick the checkpoints the guard must visit, and when the patrol repeats."
         name={name} setName={setName}
         interval={interval} setInterval={setInterval_} timing={timing} setTiming={setTiming}
+        devices={devices}
         activeCheckpoints={activeCheckpoints}
         selectedCheckpointIds={selectedCheckpointIds}
         toggleCheckpoint={toggleCheckpoint}
@@ -621,6 +634,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
         description="Change the checkpoints or timing. The checkpoint list you see here replaces the old one."
         name={name} setName={setName}
         interval={interval} setInterval={setInterval_} timing={timing} setTiming={setTiming}
+        devices={devices}
         activeCheckpoints={activeCheckpoints}
         selectedCheckpointIds={selectedCheckpointIds}
         toggleCheckpoint={toggleCheckpoint}
@@ -654,8 +668,27 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
 // day (window), every day (days_of_week), or no date limit (active
 // range). dayOfMonth is deliberately not form state — see openEdit's own
 // comment; this form never writes it.
-type RoundTiming = { start: string; end: string; ack: string; tap: string; daysOfWeek: string; activeFrom: string; activeThru: string };
-const emptyTiming: RoundTiming = { start: '', end: '', ack: '', tap: '', daysOfWeek: '', activeFrom: '', activeThru: '' };
+// alarmDevice: '' = every device of the Site (default), otherwise a site_devices.id as text. It is not part of
+// timingRequest(): create sends it only when one is picked, edit only when it changed.
+type RoundTiming = { start: string; end: string; ack: string; tap: string; daysOfWeek: string; activeFrom: string; activeThru: string; alarmDevice: string };
+const emptyTiming: RoundTiming = { start: '', end: '', ack: '', tap: '', daysOfWeek: '', activeFrom: '', activeThru: '', alarmDevice: '' };
+
+/** The round's alarm device as form text; '' when none is chosen or the chosen device is no longer active. */
+function alarmDeviceOf(round: ManagedRound, devices: SiteDevice[]): string {
+  const id = round.alarm_site_device_id;
+  if (id === null || id === undefined) return '';
+  return devices.some((d) => d.is_active && String(d.id) === String(id)) ? String(id) : '';
+}
+
+function deviceName(device: SiteDevice): string {
+  return `${device.label || 'Device'}${device.is_primary ? ' (primary)' : ''} - ${device.device_id.slice(-4)}`;
+}
+
+function alarmDeviceLabel(round: ManagedRound, devices: SiteDevice[]): string | null {
+  const id = alarmDeviceOf(round, devices);
+  const device = id ? devices.find((d) => String(d.id) === id) : undefined;
+  return device ? deviceName(device) : null;
+}
 
 function timingRequest(timing: RoundTiming) {
   return {
@@ -690,13 +723,14 @@ function formatTiming(round: ManagedRound): string[] {
 }
 
 function RoundFormDialog({
-  open, title, description, name, setName, interval, setInterval, timing, setTiming, activeCheckpoints,
+  open, title, description, name, setName, interval, setInterval, timing, setTiming, devices, activeCheckpoints,
   selectedCheckpointIds, toggleCheckpoint, selectAll, clearAll, saving, onCancel, onSubmit, submitLabel,
 }: {
   open: boolean; title: string; description: string;
   name: string; setName: (v: string) => void;
   interval: string; setInterval: (v: string) => void;
   timing: RoundTiming; setTiming: (v: RoundTiming) => void;
+  devices: SiteDevice[];
   activeCheckpoints: ManagedCheckpoint[];
   selectedCheckpointIds: number[]; toggleCheckpoint: (id: number) => void;
   selectAll: () => void; clearAll: () => void;
@@ -751,6 +785,21 @@ function RoundFormDialog({
                 value={timing.tap}
                 onChange={(v) => setTiming({ ...timing, tap: v })}
               />
+            </div>
+            <div className="grid gap-2 lg:col-span-2">
+              <label htmlFor="round-alarm-device" className="font-bold">Alarm device</label>
+              <select
+                id="round-alarm-device"
+                className="h-10 rounded-lg border bg-background px-3 font-normal"
+                value={timing.alarmDevice}
+                onChange={(e) => setTiming({ ...timing, alarmDevice: e.target.value })}
+              >
+                <option value="">All devices at this Site</option>
+                {devices.filter((d) => d.is_active).map((d) => <option key={d.id} value={String(d.id)}>{deviceName(d)}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Choose which registered device sounds the “Check Due Soon” alarm for this round. Leave it on “All devices” and every device at the Site alarms. If the chosen device is removed, every device alarms again.
+              </p>
             </div>
             <div className="lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-bold">Checkpoints (in patrol order)</p>{activeCheckpoints.length > 0 && <div className="flex gap-2"><Button type="button" size="sm" variant="outline" onClick={selectAll}>Select all</Button><Button type="button" size="sm" variant="ghost" onClick={clearAll} disabled={selectedCheckpointIds.length === 0}>Clear</Button></div>}</div>
