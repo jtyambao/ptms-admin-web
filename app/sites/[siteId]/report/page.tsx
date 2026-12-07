@@ -133,7 +133,10 @@ export default function SiteReportPage() {
   useEffect(() => { if (day && day === loadedDay.current) return; void load(); }, [load, day]);
 
   const scanList = scans.kind === 'loaded' ? scans.data : [];
-  const lateCount = scanList.filter((s) => s.is_late).length;
+  const lateList = scanList.filter((s) => s.is_late);
+  const lateCount = lateList.length;
+  // Same taps as above, listed again on their own: tapped successfully, but after the allowed time.
+  const latePart: Part<CheckpointScan[]> = scans.kind === 'loaded' ? { kind: 'loaded', data: lateList } : scans;
   const missedList = missed.kind === 'loaded' ? missed.data : [];
 
   return (
@@ -185,7 +188,7 @@ export default function SiteReportPage() {
                   </tr></thead>
                   <tbody>
                     {rows.map((scan) => (
-                      <tr key={scan.id} className="break-inside-avoid border-b align-top">
+                      <tr key={scan.id} className={`break-inside-avoid border-b align-top ${scan.is_late ? 'bg-[#fbf0d9] print:bg-transparent' : ''}`}>
                         <td className="py-1 pr-2">
                           {scan.photo_view_url ? (
                             // Small on purpose: this is a printed log, not a gallery.
@@ -202,6 +205,25 @@ export default function SiteReportPage() {
                     ))}
                   </tbody>
                 </table>
+              )}
+            </Block>
+
+            <Block title="Late checkpoints (tapped, but late)" part={latePart} empty="No late tap on this day.">
+              {(rows) => (
+                <ul className="space-y-1 text-sm print:text-[11px]">
+                  {rows.map((scan) => (
+                    <li key={scan.id} className="flex break-inside-avoid items-center gap-2 border-b py-1">
+                      {scan.photo_view_url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={scan.photo_view_url} alt={`Selfie at ${scan.checkpoint_name}`} className="size-10 rounded object-cover" />
+                      )}
+                      <span>
+                        <b>{reportTime(scan.visited_at, timezone)}</b> · {scan.checkpoint_name} · {scan.round_name ?? '—'} · {scan.personnel_name ?? scan.oic_name ?? '—'}
+                        {scan.remarks ? ` · ${scan.remarks}` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </Block>
 

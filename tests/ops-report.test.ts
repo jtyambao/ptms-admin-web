@@ -42,3 +42,9 @@ test('SOS and incidents are role-gated and never block the other parts', () => {
   assert.match(page, /canViewIncidents\(role\)/);
   assert.match(page, /kind: 'skipped'/);
 });
+
+test('late taps are still listed as successful, highlighted, and listed again in their own section', () => {
+  assert.match(page, /scan\.is_late \? 'bg-/);
+  assert.match(page, /Late checkpoints \(tapped, but late\)/);
+  assert.match(page, /lateList = scanList\.filter\(\(s\) => s\.is_late\)/);
+});
