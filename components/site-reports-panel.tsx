@@ -281,7 +281,7 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
             <p>{new Date(data.checked_in_at).toLocaleString()}</p>
             <PhotoLink url={data.selfie_url} />
             <p className="mt-2 text-xs text-muted-foreground">
-              Only the most recent Check-In is available, so it appears only when it was on this day.
+              Only the most recent Check-In is shown, so it appears here only when it was on this day.
             </p>
           </div>
         )}
