@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ExpandableText, ShowMore, useShowMore } from '@/components/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Empty, EmptyContent, EmptyDescription, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { ApiRequestError } from '@/lib/authenticated-api';
 import { canRespondToSos, canViewIncidents, canViewSos } from '@/lib/dashboard';
@@ -20,6 +21,7 @@ import type {
   VisitorLogEntry,
   VoluntaryObservationReportEntry,
 } from '@/lib/ptms-api';
+import { dayOfInstant } from '@/lib/ops-report';
 import { useSession } from '@/lib/session-provider';
 
 // Reports page (branch release/dry-run-ops) — read-only, per-Site,
@@ -39,6 +41,24 @@ function errorMessage(reason: unknown): string {
   return reason instanceof ApiRequestError ? reason.message : 'This report could not be loaded.';
 }
 
+// The Reports page shows ONE day at a time: today by default (in the organization's timezone, the same one
+// the API uses), and the person picks any other day. Older records are not mixed into today's lists.
+const REPORT_TIMEZONE = 'Asia/Manila';
+
+function todayInReportTimezone(): string {
+  return dayOfInstant(new Date().toISOString(), REPORT_TIMEZONE);
+}
+
+function shiftDay(day: string, delta: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + delta)).toISOString().slice(0, 10);
+}
+
+function onDay<T>(widget: Widget<T[]>, day: string, pick: (row: T) => string): Widget<T[]> {
+  if (widget.kind !== 'loaded') return widget;
+  return { kind: 'loaded', data: widget.data.filter((row) => dayOfInstant(pick(row), REPORT_TIMEZONE) === day) };
+}
+
 export function SiteReportsPanel({ siteId }: { siteId: number }) {
   const session = useSession();
   const role = session.user?.role ?? null;
@@ -53,6 +73,8 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
   const [sos, setSos] = useState<Widget<SosAlertEntry[]>>({ kind: 'loading' });
   const [actingOn, setActingOn] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [day, setDay] = useState(todayInReportTimezone);
+  const today = todayInReportTimezone();
 
   const load = useCallback(async () => {
     if (session.status !== 'authenticated') return;
@@ -147,16 +169,30 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
         <p className="text-xs font-bold uppercase tracking-[.14em] text-[#e86405]">View only</p>
         <h2 id="reports-heading" className="mt-1 text-xl font-black">Reports</h2>
         <Link href={`/sites/${siteId}/report`} className="mt-2 inline-flex h-9 items-center rounded-lg border px-3 text-sm font-bold hover:bg-accent">Printable day report</Link>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label htmlFor="reports-day" className="text-sm font-bold">Day</label>
+          <Input
+            id="reports-day"
+            type="date"
+            className="h-9 w-44"
+            value={day}
+            max={today}
+            onChange={(e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setDay(e.target.value); }}
+          />
+          <Button size="sm" variant="outline" onClick={() => setDay(shiftDay(day, -1))}>Previous day</Button>
+          <Button size="sm" variant="outline" disabled={day >= today} onClick={() => setDay(shiftDay(day, 1))}>Next day</Button>
+          <Button size="sm" variant={day === today ? 'secondary' : 'outline'} disabled={day === today} onClick={() => setDay(today)}>Today</Button>
+        </div>
         <p className="mt-2 text-sm text-muted-foreground">
-          Each report loads on its own, so one problem will not hide the others.
+          {day === today ? 'Showing today.' : `Showing ${day}.`} Times in {REPORT_TIMEZONE}. Each report loads on its own, so one problem will not hide the others.
         </p>
       </div>
 
       {actionError && <p role="alert" className="flex gap-2 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100"><AlertTriangle className="size-4 shrink-0" />{actionError}</p>}
 
-      <ReportSection title="Incidents" icon={ClipboardList} widget={incidents}>
+      <ReportSection title="Incidents" icon={ClipboardList} widget={onDay(incidents, day, (r) => r.occurred_at)}>
         {(data) => (
-          <ReportList items={data} empty="No Incidents reported at this Site." render={(incident) => (
+          <ReportList items={data} empty="No Incidents on this day." render={(incident) => (
           <div key={incident.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <p className="min-w-0 flex-1 truncate font-bold">{incident.title}</p>
             <Badge variant="outline" className="uppercase">{incident.severity}</Badge>
@@ -177,9 +213,9 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
         )}
       </ReportSection>
 
-      <ReportSection title="Missed Checkpoints" icon={ShieldAlert} widget={missed}>
+      <ReportSection title="Missed Checkpoints" icon={ShieldAlert} widget={onDay(missed, day, (r) => r.missed_at)}>
         {(data) => (
-          <ReportList items={data} empty="No missed checkpoints at this Site." render={(tap) => (
+          <ReportList items={data} empty="No missed checkpoints on this day." render={(tap) => (
           <div key={tap.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <p className="min-w-0 flex-1 font-bold">{tap.checkpoint_name}</p>
             {tap.is_spot && <Badge variant="outline">Spot</Badge>}
@@ -190,9 +226,9 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
         )}
       </ReportSection>
 
-      <ReportSection title="Missed checkpoints (after the make-up period)" icon={ShieldAlert} widget={governedMissed}>
+      <ReportSection title="Missed checkpoints (after the make-up period)" icon={ShieldAlert} widget={onDay(governedMissed, day, (r) => r.missedAt)}>
         {(data) => (
-          <ReportList items={data} empty="No missed checkpoints after the make-up period." render={(tap) => (
+          <ReportList items={data} empty="No missed checkpoints after the make-up period on this day." render={(tap) => (
           <div key={tap.missedTapId} className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <p className="min-w-0 flex-1 font-bold">{tap.checkpointName}</p>
             <Badge variant="outline" className="uppercase">{tap.catchUpStatus.replace('_', ' ')}</Badge>
@@ -202,9 +238,9 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
         )}
       </ReportSection>
 
-      <ReportSection title="Visitor Logs" icon={Users} widget={visitorLogs}>
+      <ReportSection title="Visitor Logs" icon={Users} widget={onDay(visitorLogs, day, (r) => r.occurred_at)}>
         {(data) => (
-          <ReportList items={data} empty="No visitors logged at this Site." render={(log) => (
+          <ReportList items={data} empty="No visitors logged on this day." render={(log) => (
           <div key={log.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <p className="min-w-0 flex-1 font-bold">{log.visitor_name}</p>
             <Badge variant="outline">{log.purpose}</Badge>
@@ -216,9 +252,9 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
         )}
       </ReportSection>
 
-      <ReportSection title="Voluntary Observation Reports" icon={Eye} widget={vorReports}>
+      <ReportSection title="Voluntary Observation Reports" icon={Eye} widget={onDay(vorReports, day, (r) => r.occurred_at)}>
         {(data) => (
-          <ReportList items={data} empty="No voluntary observation reports at this Site." render={(report) => (
+          <ReportList items={data} empty="No voluntary observation reports on this day." render={(report) => (
           <div key={report.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <div className="min-w-0 flex-1">{report.remarks ? <ExpandableText text={report.remarks} /> : <span className="italic text-muted-foreground">No remarks</span>}</div>
             <span className="text-xs text-muted-foreground">{new Date(report.occurred_at).toLocaleString()}</span>
@@ -228,9 +264,9 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
         )}
       </ReportSection>
 
-      <ReportSection title="Daily Occurrence Book" icon={BookText} widget={dob}>
+      <ReportSection title="Daily Occurrence Book" icon={BookText} widget={onDay(dob, day, (r) => r.occurred_at)}>
         {(data) => (
-          <ReportList items={data} empty="No Daily Occurrence Book entries at this Site." render={(entry) => (
+          <ReportList items={data} empty="No Daily Occurrence Book entries on this day." render={(entry) => (
           <div key={entry.id} className="py-3 text-sm">
             <ExpandableText text={entry.entry_text} />
             <p className="mt-1 text-xs text-muted-foreground">{new Date(entry.occurred_at).toLocaleString()}</p>
@@ -240,20 +276,20 @@ export function SiteReportsPanel({ siteId }: { siteId: number }) {
       </ReportSection>
 
       <ReportSection title="Lone Worker Check-In" icon={UserCheck} widget={lastCheckin}>
-        {(data) => !data ? <EmptyRow text="No Lone Worker Check-In recorded yet at this Site." /> : (
+        {(data) => !data || dayOfInstant(data.checked_in_at, REPORT_TIMEZONE) !== day ? <EmptyRow text="No Lone Worker Check-In recorded on this day." /> : (
           <div className="text-sm">
             <p>{new Date(data.checked_in_at).toLocaleString()}</p>
             <PhotoLink url={data.selfie_url} />
             <p className="mt-2 text-xs text-muted-foreground">
-              Only the most recent Check-In is shown for now.
+              Only the most recent Check-In is available, so it appears only when it was on this day.
             </p>
           </div>
         )}
       </ReportSection>
 
-      <ReportSection title="SOS alerts" icon={PhoneCall} widget={sos}>
+      <ReportSection title="SOS alerts" icon={PhoneCall} widget={onDay(sos, day, (r) => r.triggered_at)}>
         {(data) => (
-          <ReportList items={data} empty="No SOS alerts at this Site." render={(alert) => (
+          <ReportList items={data} empty="No SOS alerts on this day." render={(alert) => (
           <div key={alert.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
             <p className="min-w-0 flex-1 font-bold">{alert.personnel_name ?? 'Guard not identified'}</p>
             <Badge variant={alert.status === 'resolved' || alert.status === 'cancelled' ? 'outline' : 'secondary'} className="uppercase">{alert.status === 'active' ? 'New' : alert.status === 'acknowledged' ? 'Responding' : alert.status === 'cancelled' ? 'False alarm' : alert.status}</Badge>
