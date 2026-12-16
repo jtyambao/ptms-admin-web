@@ -9,7 +9,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProtectedPortal } from '@/components/protected-portal';
 import { PortalShell } from '@/components/portal-shell';
 import { DashboardOverview } from '@/components/dashboard-overview';
@@ -45,6 +45,7 @@ function errorMessage(reason: unknown): string {
 }
 
 const AUTO_REFRESH_MS = 30_000;
+const SITE_CHOICE_KEY = 'ptms-ops-site';
 
 export default function DashboardPage() {
   const session = useSession();
@@ -56,6 +57,22 @@ export default function DashboardPage() {
   // Keep the tiles (and whichever detail is open) on screen while a refresh reloads the Site list.
   const knownSites = useRef<Site[]>([]);
   if (sites.kind === 'loaded') knownSites.current = sites.data;
+  // Which Site the page shows: '' = All Sites. Remembered on this computer.
+  const [siteChoice, setSiteChoice] = useState('');
+  useEffect(() => {
+    const saved = window.localStorage.getItem(SITE_CHOICE_KEY);
+    if (saved) setSiteChoice(saved);
+  }, []);
+  function chooseSite(value: string) {
+    setSiteChoice(value);
+    if (value) window.localStorage.setItem(SITE_CHOICE_KEY, value);
+    else window.localStorage.removeItem(SITE_CHOICE_KEY);
+  }
+  // A remembered Site that is no longer in the list (removed, or another account) falls back to All Sites.
+  const chosenSite = knownSites.current.find((site) => String(site.id) === siteChoice) ?? null;
+  // Stable identity: the overview reloads its numbers whenever this array changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shownSites = useMemo(() => (chosenSite ? [chosenSite] : knownSites.current), [sites, siteChoice]);
 
   const load = useCallback(async () => {
     if (!role || !canViewSitesOverview(role)) {
@@ -116,7 +133,23 @@ export default function DashboardPage() {
             )}
           />
 
-          {knownSites.current.length > 0 && <DashboardOverview refreshKey={refreshKey} sites={knownSites.current} />}
+          {knownSites.current.length > 1 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <label htmlFor="ops-site" className="text-sm font-bold">Site</label>
+              <select
+                id="ops-site"
+                className="h-10 min-w-64 rounded-lg border bg-background px-3 text-sm font-bold"
+                value={chosenSite ? String(chosenSite.id) : ''}
+                onChange={(event) => chooseSite(event.target.value)}
+              >
+                <option value="">All Sites ({knownSites.current.length})</option>
+                {knownSites.current.map((site) => <option key={site.id} value={String(site.id)}>{site.name}</option>)}
+              </select>
+              {chosenSite && <span className="text-xs text-muted-foreground">The numbers below are for this Site only.</span>}
+            </div>
+          )}
+
+          {shownSites.length > 0 && <DashboardOverview refreshKey={refreshKey} sites={shownSites} />}
 
           <div className="space-y-6">
             {sites.kind === 'skipped' && <SkippedCard reason={sites.reason} />}
@@ -125,7 +158,7 @@ export default function DashboardPage() {
             {sites.kind === 'loaded' && sites.data.length === 0 && (
               <p className="text-sm text-muted-foreground">You have no Sites yet. Ask the Owner or Engineer to give you access.</p>
             )}
-            {sites.kind === 'loaded' && sites.data.map((site) => (
+            {sites.kind === 'loaded' && sites.data.filter((site) => !chosenSite || site.id === chosenSite.id).map((site) => (
               <SiteStatusCard key={site.id} site={site} role={role} refreshKey={refreshKey} />
             ))}
           </div>

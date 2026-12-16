@@ -35,7 +35,7 @@ export function DashboardOverview({ sites, refreshKey }: { sites: Site[]; refres
   const [selected, setSelected] = useState<TileId | null>(null);
   const [viewer, setViewer] = useState<{ photos: ViewerPhoto[]; index: number } | null>(null);
   const [summaries, setSummaries] = useState<Loaded<{ perSite: { site: Site; history: RoundsDayHistory }[] }>>({ state: 'loading' });
-  const [guardCounters, setGuardCounters] = useState<{ done: number; missed: number } | null>(null);
+  const [guardCounters, setGuardCounters] = useState<{ done: number; missed: number; perSite: Record<number, { done: number; missed: number }> } | null>(null);
   const [staffing, setStaffing] = useState<Record<number, StaffingStatus>>({});
   const [sos, setSos] = useState<Loaded<SosAlertEntry[]>>(canSos ? { state: 'loading' } : { state: 'unavailable', reason: 'Not available to your role.' });
   const [calls, setCalls] = useState<Loaded<SiteCalls[]>>({ state: 'loading' });
@@ -76,12 +76,16 @@ export function DashboardOverview({ sites, refreshKey }: { sites: Site[]; refres
         managementApi.checkpointsDoneToday(api, site.id),
         managementApi.getRoundStatus(api, site.id),
       ]);
-      return { done, missed: status.missedCount };
+      return { id: site.id, done, missed: status.missedCount };
     })).then((results) => {
       if (!active) return;
       const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
       setGuardCounters(ok.length > 0
-        ? { done: ok.reduce((sum, c) => sum + c.done, 0), missed: ok.reduce((sum, c) => sum + c.missed, 0) }
+        ? {
+          done: ok.reduce((sum, c) => sum + c.done, 0),
+          missed: ok.reduce((sum, c) => sum + c.missed, 0),
+          perSite: Object.fromEntries(ok.map((c) => [c.id, { done: c.done, missed: c.missed }])),
+        }
         : null);
     });
 
@@ -137,41 +141,53 @@ export function DashboardOverview({ sites, refreshKey }: { sites: Site[]; refres
     setSelected((current) => (current === id ? null : id));
   }
 
-  const tiles: { id: TileId; label: string; icon: ComponentType<{ className?: string }>; value: string; note: string | null; tone?: 'alert' | 'ok'; hidden?: boolean }[] = [
+  // With more than one Site on screen, each tile also lists its number per Site (before opening "Show details").
+  const many = sites.length > 1;
+  const split = (value: (site: Site) => string | null): { name: string; value: string }[] | undefined =>
+    many ? sites.flatMap((site) => { const v = value(site); return v === null ? [] : [{ name: site.name, value: v }]; }) : undefined;
+  const countBy = <T,>(rows: T[], siteOf: (row: T) => string) => (site: Site) => String(rows.filter((row) => siteOf(row) === site.name).length);
+
+  const tiles: { id: TileId; label: string; icon: ComponentType<{ className?: string }>; value: string; note: string | null; tone?: 'alert' | 'ok'; hidden?: boolean; split?: { name: string; value: string }[] }[] = [
     {
       id: 'rounds', label: 'Checkpoints done', icon: ClipboardCheck,
       value: guardCounters ? String(guardCounters.done) : '…',
       note: totals ? `${totals.completed} round${totals.completed === 1 ? '' : 's'} finished today` : null,
       tone: 'ok',
+      split: guardCounters ? split((site) => (guardCounters.perSite[site.id] ? String(guardCounters.perSite[site.id].done) : null)) : undefined,
     },
     {
       id: 'missed', label: 'Missed checkpoints', icon: ShieldAlert,
       value: guardCounters ? String(guardCounters.missed) : '…',
       note: guardCounters ? (guardCounters.missed > 0 ? 'Not yet caught up today' : 'None today') : null,
       tone: guardCounters && guardCounters.missed > 0 ? 'alert' : 'ok',
+      split: guardCounters ? split((site) => (guardCounters.perSite[site.id] ? String(guardCounters.perSite[site.id].missed) : null)) : undefined,
     },
     {
       id: 'sos', label: 'SOS right now', icon: Siren, hidden: !canSos,
       value: sos.state === 'ready' ? String(openSos.length) : sos.state === 'loading' ? '…' : '—',
       note: sos.state === 'ready' ? (openSos.length > 0 ? 'Needs attention' : 'None') : null,
       tone: openSos.length > 0 ? 'alert' : 'ok',
+      split: sos.state === 'ready' ? split((site) => String(openSos.filter((a) => a.site_id === site.id).length)) : undefined,
     },
     {
       id: 'oic', label: 'Officer in Charge', icon: UserRound,
       value: staffingLoaded > 0 ? `${oicOnDuty} of ${sites.length}` : '…',
       note: staffingLoaded > 0 ? (oicOnDuty === sites.length ? 'Sites have an OIC' : 'Some Sites have none') : null,
       tone: staffingLoaded > 0 && oicOnDuty < sites.length ? 'alert' : 'ok',
+      split: staffingLoaded > 0 ? split((site) => (staffing[site.id] ? (staffing[site.id].oic ? 'Has OIC' : 'None') : null)) : undefined,
     },
     {
       id: 'reports', label: 'Reports today', icon: FileText,
       value: reports.state === 'ready' && day ? String(todayReports.length) : '…',
       note: reportErrors > 0 ? 'Some could not load' : 'Incidents, logbook, notify, visitors',
+      split: reports.state === 'ready' && day ? split(countBy(todayReports, (item) => item.siteName)) : undefined,
     },
     {
       id: 'calls', label: 'Calls today', icon: PhoneCall,
       value: calls.state === 'ready' ? String(todayCalls.length) : calls.state === 'loading' ? '…' : '—',
       note: calls.state === 'ready' ? (missedCalls > 0 ? `${missedCalls} missed` : 'None missed') : null,
       tone: missedCalls > 0 ? 'alert' : 'ok',
+      split: calls.state === 'ready' ? split(countBy(todayCalls, ({ site }) => site.name)) : undefined,
     },
   ];
 
@@ -196,6 +212,16 @@ export function DashboardOverview({ sites, refreshKey }: { sites: Site[]; refres
               </span>
               <span className={`text-3xl font-black tabular-nums ${tile.tone === 'alert' && tile.value !== '0' && tile.value !== '…' ? 'text-red-700 dark:text-red-400' : ''}`}>{tile.value}</span>
               {tile.note && <span className="text-xs text-muted-foreground">{tile.note}</span>}
+              {tile.split && tile.split.length > 1 && (
+                <span className="mt-1 w-full space-y-0.5 border-t pt-1.5">
+                  {tile.split.map((row) => (
+                    <span className="flex items-baseline justify-between gap-2 text-xs" key={row.name}>
+                      <span className="truncate text-muted-foreground">{row.name}</span>
+                      <span className="shrink-0 font-bold tabular-nums">{row.value}</span>
+                    </span>
+                  ))}
+                </span>
+              )}
               <span className="mt-auto text-[11px] font-bold text-[#e86405]">{open ? 'Hide details' : 'Show details'}</span>
             </button>
           );

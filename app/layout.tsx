@@ -23,6 +23,14 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'PTMS Admin Command',
   description: 'Patrol operations, coverage, alerts, and reporting in one secure command center.',
+  // The PTMS icon (mascot, PTMS band) for browser tabs and for the installed desktop app's window and taskbar.
+  icons: {
+    icon: [
+      { url: '/favicon.ico' },
+      { url: '/brand/ptms-icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    apple: '/brand/ptms-icon-192.png',
+  },
 };
 
 export default function RootLayout({
