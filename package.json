@@ -7,12 +7,12 @@
   },
   "scripts": {
     "dev": "vinext dev",
-    "build": "vinext build",
+    "build": "node scripts/build.mjs",
     "start": "wrangler dev --config dist/server/wrangler.json",
     "test": "node --test --experimental-strip-types tests/*.test.ts",
     "lint": "oxlint",
     "format": "oxfmt",
-    "deploy": "vinext build && wrangler deploy --config dist/server/wrangler.json --name ptms-admin"
+    "deploy": "node scripts/build.mjs && wrangler deploy --config dist/server/wrangler.json --name ptms-admin"
   },
   "dependencies": {
     "@base-ui/react": "1.7.0",
