@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { UpdateBanner } from '@/components/update-banner';
 import { SessionProvider } from '@/lib/session-provider';
 import './globals.css';
 
@@ -41,6 +42,7 @@ export default function RootLayout({
           }}
         />
         <SessionProvider>{children}</SessionProvider>
+        <UpdateBanner />
       </body>
     </html>
   );
