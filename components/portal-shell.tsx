@@ -1,4 +1,5 @@
 'use client';
+import { appVersionLabel } from '@/lib/app-version';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -157,6 +158,9 @@ export function PortalShell({
             <LogOut />
             Log out
           </Button>
+          {appVersionLabel() ? (
+            <p className="mt-3 px-4 text-[11px] text-white/40">{appVersionLabel()}</p>
+          ) : null}
         </div>
       </aside>
       <section className="min-h-screen lg:pl-64 print:pl-0">
