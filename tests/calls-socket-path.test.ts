@@ -10,6 +10,6 @@ test('Render style address keeps the default path and WebSocket only', () => {
 
 test('MIS style address uses the /ptms prefix and allows the polling fallback', () => {
   assert.deepEqual(callsSocketTarget('https://restgk.guanzongroup.com.ph/ptms/api/v1/'), {
-    origin: 'https://restgk.guanzongroup.com.ph', path: '/ptms/socket.io', transports: ['websocket', 'polling'],
+    origin: 'https://restgk.guanzongroup.com.ph', path: '/ptms/socket.io', transports: ['polling', 'websocket'],
   });
 });

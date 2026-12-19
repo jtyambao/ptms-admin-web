@@ -14,6 +14,6 @@ export function callsSocketTarget(apiBaseUrl: string): CallsSocketTarget {
   const url = new URL(apiBaseUrl);
   const prefix = url.pathname.replace(/\/+$/, '').replace(/\/api\/v1$/, '');
   return prefix
-    ? { origin: url.origin, path: `${prefix}/socket.io`, transports: ['websocket', 'polling'] }
+    ? { origin: url.origin, path: `${prefix}/socket.io`, transports: ['polling', 'websocket'] }
     : { origin: url.origin, path: '/socket.io', transports: ['websocket'] };
 }
