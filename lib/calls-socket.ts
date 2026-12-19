@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { CallsSignalingClient, type SignalingEvent } from './webrtc/signaling-client';
 import { API_BASE_URL } from './ptms-api';
+import { callsSocketTarget } from './calls-socket-path';
 import { useSession } from './session-provider';
 
 // Voice/video calls (item 4b groundwork, extended into a real calling
@@ -20,9 +21,7 @@ import { useSession } from './session-provider';
 // (@WebSocketGateway with no separate host/port), default Socket.IO
 // namespace and path — so the socket origin is just the REST API's own
 // origin, stripped of its /api/v1 path suffix.
-function socketOrigin(): string {
-  return new URL(API_BASE_URL).origin;
-}
+// (When the API is published under a path prefix, as on the MIS server, see calls-socket-path.ts.)
 
 export type CallsSocketStatus =
   | 'disabled'
@@ -65,7 +64,8 @@ export function useCallsSocket(enabled: boolean): CallsSocketState {
     setState((current) => ({ ...current, status: 'connecting', error: null }));
     let socket: Socket;
     try {
-      socket = io(socketOrigin(), { transports: ['websocket'], reconnection: true });
+      const target = callsSocketTarget(API_BASE_URL);
+      socket = io(target.origin, { path: target.path, transports: target.transports, reconnection: true });
     } catch (reason) {
       // Never let a connection problem take the whole page down - show it as a status instead.
       setState({ status: 'error', error: reason instanceof Error ? reason.message : 'Could not start the call connection.', client: null });
