@@ -32,6 +32,8 @@ export function SiteHierarchyPanel({ siteId, staffing, onStaffingChange }: {
   const role = session.user?.role;
   const canSupervisor = !!role && canSetUpSupervisor(role);
   const canAdmin = !!role && canSetUpAdmin(role);
+  // Tagging the shown Admin is wider than managing accounts (same roles as the API).
+  const canTagDefault = !!role && ['supervisor', 'manager', 'engineer', 'super_admin'].includes(role);
   const [tier, setTier] = useState<Tier | null>(null);
   const [history, setHistory] = useState<AssignmentHistory | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -98,6 +100,17 @@ export function SiteHierarchyPanel({ siteId, staffing, onStaffingChange }: {
     } finally { setDeactivating(false); }
   }
 
+  async function makeDefault(target: SiteUserAssignment) {
+    setError(''); setSuccess('');
+    try {
+      await managementApi.setDisplayAdmin(session.api, siteId, target.user_id);
+      onStaffingChange(await managementApi.getStaffing(session.api, siteId));
+      setSuccess(`${target.full_name} is now the Admin shown for this Site.`);
+    } catch (cause) {
+      setError(cause instanceof ApiRequestError ? cause.message : 'The default Admin could not be saved. Please try again.');
+    }
+  }
+
   async function openHistory() {
     setError('');
     try {
@@ -124,6 +137,9 @@ export function SiteHierarchyPanel({ siteId, staffing, onStaffingChange }: {
           allowed={canAdmin}
           onAdd={() => setTier('admin')}
           onDeactivate={openDeactivate}
+          canTagDefault={canTagDefault}
+          defaultUserId={staffing?.displayAdmin?.user_id}
+          onMakeDefault={(admin) => void makeDefault(admin)}
         />
       </div>
 
@@ -220,12 +236,15 @@ function TierCard({ icon, title, name, legacyName, allowed, action, secondaryAct
 // always-additive "Add Admin" action (never "Change assignment" — that
 // replace-semantics flow still exists on the backend via assignAdmin, but
 // nothing in this panel calls it anymore).
-function AdminTierCard({ admins, legacyName, allowed, onAdd, onDeactivate }: {
+function AdminTierCard({ admins, legacyName, allowed, onAdd, onDeactivate, canTagDefault, defaultUserId, onMakeDefault }: {
   admins: SiteUserAssignment[];
   legacyName?: string;
   allowed: boolean;
   onAdd: () => void;
   onDeactivate: (admin: SiteUserAssignment) => void;
+  canTagDefault: boolean;
+  defaultUserId?: number;
+  onMakeDefault: (admin: SiteUserAssignment) => void;
 }) {
   return (
     <div className="rounded-2xl border bg-card p-5">
@@ -242,7 +261,12 @@ function AdminTierCard({ admins, legacyName, allowed, onAdd, onDeactivate }: {
           )}
           {admins.map((admin) => (
             <div key={admin.id} className="mt-2 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 first:mt-1">
-              <p className="min-w-0 truncate font-black">{admin.full_name}</p>
+              <p className="min-w-0 flex-1 truncate font-black">{admin.full_name}</p>
+              {defaultUserId !== undefined && String(admin.user_id) === String(defaultUserId) ? (
+                <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-[#e86405] dark:bg-orange-500/15">Default</span>
+              ) : canTagDefault && defaultUserId !== undefined ? (
+                <Button size="sm" variant="ghost" onClick={() => onMakeDefault(admin)}>Set default</Button>
+              ) : null}
               {allowed && (
                 <Button size="sm" variant="outline" onClick={() => onDeactivate(admin)}>
                   <UserX className="size-3.5" />Delete

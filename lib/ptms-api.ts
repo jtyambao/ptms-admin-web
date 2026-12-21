@@ -203,6 +203,8 @@ export type StaffingStatus = {
   // "the first one" for backward compatibility, `admins` is the full
   // list for the Add Admin / list-and-deactivate-each UI.
   admins: SiteUserAssignment[];
+  // The one Admin management screens show by name (tagged, else the earliest). Absent on an older server.
+  displayAdmin?: SiteUserAssignment | null;
   oic: SiteOicAssignment | null;
   staffingComplete: boolean;
 };

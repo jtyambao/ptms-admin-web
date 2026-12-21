@@ -212,6 +212,11 @@ export const managementApi = {
     api.request<SiteUserAssignment>(`/sites/${siteId}/assignments/admin`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
+  // Tags the one Admin whose name management screens show for this Site.
+  setDisplayAdmin: (api: AuthenticatedApiClient, siteId: number, userId: number) =>
+    api.request(`/sites/${siteId}/display-admin`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId }),
+    }),
   // P4(a) (branch release/dry-run-ops backend commit 06cb63e) —
   // Supervisor only, own assigned Site only; target must be an active
   // 'admin' with an active assignment at that exact Site.
