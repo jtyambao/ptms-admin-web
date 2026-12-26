@@ -212,6 +212,9 @@ export const managementApi = {
     api.request<SiteUserAssignment>(`/sites/${siteId}/assignments/admin`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
+  // Existing Admin accounts not yet on this Site (Supervisor only) - so one person can serve several Sites.
+  listAdminCandidates: (api: AuthenticatedApiClient, siteId: number) =>
+    api.request<{ id: number; full_name: string; email: string }[]>(`/sites/${siteId}/admin-candidates`),
   // Tags the one Admin whose name management screens show for this Site.
   setDisplayAdmin: (api: AuthenticatedApiClient, siteId: number, userId: number) =>
     api.request(`/sites/${siteId}/display-admin`, {

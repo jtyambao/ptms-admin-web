@@ -45,18 +45,44 @@ export function SiteHierarchyPanel({ siteId, staffing, onStaffingChange }: {
   const [pendingUserId, setPendingUserId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [candidates, setCandidates] = useState<{ id: number; full_name: string; email: string }[]>([]);
+  const [existingId, setExistingId] = useState('');
   const [deactivateTarget, setDeactivateTarget] = useState<SiteUserAssignment | null>(null);
   const [deactivateReason, setDeactivateReason] = useState('');
   const [deactivating, setDeactivating] = useState(false);
 
   useEffect(() => () => setPassword(''), []);
 
+  // An older server has no candidates list: the picker then simply does not appear.
+  useEffect(() => {
+    if (tier !== 'admin') return;
+    let live = true;
+    managementApi.listAdminCandidates(session.api, siteId)
+      .then((rows) => { if (live) setCandidates(rows); })
+      .catch(() => { if (live) setCandidates([]); });
+    return () => { live = false; };
+  }, [tier, session.api, siteId]);
+
+  async function addExisting() {
+    setSaving(true); setError(''); setSuccess('');
+    try {
+      await managementApi.addAdmin(session.api, siteId, { userId: Number(existingId), ...(reason.trim() ? { reason: reason.trim() } : {}) });
+      onStaffingChange(await managementApi.getStaffing(session.api, siteId));
+      setSuccess('Admin added to this Site.');
+      close();
+    } catch (cause) {
+      setError(cause instanceof ApiRequestError ? cause.message : 'The Admin could not be added. Please try again.');
+      close();
+    } finally { setSaving(false); }
+  }
+
   function close() {
-    setTier(null); setPendingUserId(null); setFullName(''); setEmail(''); setPassword(''); setReason('');
+    setTier(null); setPendingUserId(null); setFullName(''); setEmail(''); setPassword(''); setReason(''); setExistingId(''); setCandidates([]);
   }
 
   async function createAndAssign(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (tier === 'admin' && existingId) return addExisting();
     if (!tier || (!pendingUserId && (!fullName.trim() || !email.trim() || password.length < 8))) return;
     setSaving(true); setError(''); setSuccess('');
     let assignmentUserId = pendingUserId;
@@ -91,9 +117,9 @@ export function SiteHierarchyPanel({ siteId, staffing, onStaffingChange }: {
     if (!deactivateTarget) return;
     setDeactivating(true); setError('');
     try {
-      await managementApi.deactivateAdminAccount(session.api, siteId, deactivateTarget.user_id, deactivateReason.trim() || undefined);
+      const removed = await managementApi.deactivateAdminAccount(session.api, siteId, deactivateTarget.user_id, deactivateReason.trim() || undefined);
       onStaffingChange(await managementApi.getStaffing(session.api, siteId));
-      setSuccess('Admin account deleted.');
+      setSuccess(removed.user.status === 'active' ? 'Admin removed from this Site. They keep access to their other Sites.' : 'Admin account deleted.');
       setDeactivateTarget(null);
     } catch (cause) {
       setError(cause instanceof ApiRequestError ? cause.message : 'The Admin account could not be deleted. Please try again.');
@@ -155,12 +181,22 @@ export function SiteHierarchyPanel({ siteId, staffing, onStaffingChange }: {
           </DialogHeader>
           <form onSubmit={createAndAssign}>
             <div className="grid gap-4">
+              {tier === 'admin' && candidates.length > 0 && pendingUserId === null && (
+                <label htmlFor="hierarchy-existing" className="grid gap-2 font-bold">Add existing admin
+                  <select id="hierarchy-existing" className="h-10 rounded-md border bg-background px-3 text-sm font-normal" value={existingId} onChange={(e) => setExistingId(e.target.value)}>
+                    <option value="">No - create a new account</option>
+                    {candidates.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.email})</option>)}
+                  </select>
+                </label>
+              )}
+              {!existingId && (<>
               <label htmlFor="hierarchy-full-name" className="grid gap-2 font-bold">Full name<Input id="hierarchy-full-name" value={fullName} onChange={(e) => setFullName(e.target.value)} disabled={pendingUserId !== null} required /></label>
               <label htmlFor="hierarchy-email" className="grid gap-2 font-bold">Email<Input id="hierarchy-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} disabled={pendingUserId !== null} required /></label>
               <label htmlFor="hierarchy-password" className="grid gap-2 font-bold">Temporary password<Input id="hierarchy-password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} disabled={pendingUserId !== null} required={pendingUserId === null} /><span className="text-xs font-normal text-muted-foreground">At least 8 characters. It is never saved by the portal.</span></label>
+              </>)}
               <label htmlFor="hierarchy-reason" className="grid gap-2 font-bold">Note (optional)<Input id="hierarchy-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} /></label>
             </div>
-            <DialogFooter className="mt-5"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button type="submit" disabled={saving || (!pendingUserId && password.length < 8)}>{saving ? 'Saving…' : pendingUserId ? 'Try again' : 'Create account'}</Button></DialogFooter>
+            <DialogFooter className="mt-5"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button type="submit" disabled={saving || (!existingId && !pendingUserId && password.length < 8)}>{saving ? 'Saving…' : existingId ? 'Add to this Site' : pendingUserId ? 'Try again' : 'Create account'}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -178,8 +214,8 @@ export function SiteHierarchyPanel({ siteId, staffing, onStaffingChange }: {
           <DialogHeader>
             <DialogTitle>Delete this Admin account?</DialogTitle>
             <DialogDescription>
-              {deactivateTarget?.full_name} can no longer sign in, and their access to this Site ends right away.
-              This cannot be undone from here - to give them access again, add them as a new Admin.
+              {deactivateTarget?.full_name}&apos;s access to this Site ends right away. If this is their only Site, they can no
+              longer sign in at all.
             </DialogDescription>
           </DialogHeader>
           <label htmlFor="deactivate-reason" className="grid gap-2 text-sm font-bold">
