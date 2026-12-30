@@ -393,6 +393,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
       activeThru: dateOnly(round.active_thru),
       // A chosen device that is no longer active shows as "All devices" - which is what the backend does for it too.
       alarmDevice: alarmDeviceOf(round, devices),
+      stopDevices: stopDevicesOf(round, devices),
     });
     setError('');
     setEditTarget(round);
@@ -421,6 +422,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
         checkpointIds: selectedCheckpointIds,
         ...timingRequest(timing),
         ...(timing.alarmDevice ? { alarmSiteDeviceId: Number(timing.alarmDevice) } : {}),
+        ...stopDeviceRequest(selectedCheckpointIds, timing.stopDevices, {}),
       });
       setCreateOpen(false);
       await refresh();
@@ -443,6 +445,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
         ...(timing.alarmDevice !== alarmDeviceOf(editTarget, devices)
           ? { alarmSiteDeviceId: timing.alarmDevice ? Number(timing.alarmDevice) : null }
           : {}),
+        ...stopDeviceRequest(selectedCheckpointIds, timing.stopDevices, stopDevicesOf(editTarget, devices)),
       });
       setEditTarget(null);
       await refresh();
@@ -588,7 +591,7 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
                       <ol className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
                         {round.stops.map((stop) => (
                           <li key={stop.id} className={stop.checkpoint_status && stop.checkpoint_status !== 'active' ? 'text-red-700 line-through dark:text-red-400' : ''}>
-                            {stop.tap_order}. {stop.checkpoint_name}
+                            {stop.tap_order}. {stop.checkpoint_name}{stopDeviceName(stop, devices)}
                           </li>
                         ))}
                       </ol>
@@ -670,14 +673,36 @@ export function SiteRoundsPanel({ siteId }: { siteId: number }) {
 // comment; this form never writes it.
 // alarmDevice: '' = every device of the Site (default), otherwise a site_devices.id as text. It is not part of
 // timingRequest(): create sends it only when one is picked, edit only when it changed.
-type RoundTiming = { start: string; end: string; ack: string; tap: string; daysOfWeek: string; activeFrom: string; activeThru: string; alarmDevice: string };
-const emptyTiming: RoundTiming = { start: '', end: '', ack: '', tap: '', daysOfWeek: '', activeFrom: '', activeThru: '', alarmDevice: '' };
+type RoundTiming = { start: string; end: string; ack: string; tap: string; daysOfWeek: string; activeFrom: string; activeThru: string; alarmDevice: string; stopDevices: Record<number, string> };
+const emptyTiming: RoundTiming = { start: '', end: '', ack: '', tap: '', daysOfWeek: '', activeFrom: '', activeThru: '', alarmDevice: '', stopDevices: {} };
 
 /** The round's alarm device as form text; '' when none is chosen or the chosen device is no longer active. */
 function alarmDeviceOf(round: ManagedRound, devices: SiteDevice[]): string {
   const id = round.alarm_site_device_id;
   if (id === null || id === undefined) return '';
   return devices.some((d) => d.is_active && String(d.id) === String(id)) ? String(id) : '';
+}
+
+/** Each checkpoint's own phone as form text; a removed or deactivated phone reads as "no own choice". */
+function stopDevicesOf(round: ManagedRound, devices: SiteDevice[]): Record<number, string> {
+  const chosen: Record<number, string> = {};
+  for (const stop of round.stops) {
+    if (devices.some((d) => d.is_active && String(d.id) === String(stop.site_device_id))) chosen[stop.checkpoint_id] = String(stop.site_device_id);
+  }
+  return chosen;
+}
+
+/** Only the checkpoints whose choice differs from what was loaded are sent. */
+function stopDeviceRequest(ids: number[], now: Record<number, string>, before: Record<number, string>) {
+  const stopDevices = ids
+    .filter((id) => (now[id] ?? '') !== (before[id] ?? ''))
+    .map((id) => ({ checkpointId: id, siteDeviceId: now[id] ? Number(now[id]) : null }));
+  return stopDevices.length ? { stopDevices } : {};
+}
+
+function stopDeviceName(stop: { site_device_id?: number | null }, devices: SiteDevice[]): string {
+  const device = devices.find((d) => d.is_active && String(d.id) === String(stop.site_device_id));
+  return device ? ` (${device.label || 'Device'})` : '';
 }
 
 function deviceName(device: SiteDevice): string {
@@ -787,7 +812,7 @@ function RoundFormDialog({
               />
             </div>
             <div className="grid gap-2 lg:col-span-2">
-              <label htmlFor="round-alarm-device" className="font-bold">Alarm device</label>
+              <label htmlFor="round-alarm-device" className="font-bold">Phone for this round</label>
               <select
                 id="round-alarm-device"
                 className="h-10 rounded-lg border bg-background px-3 font-normal"
@@ -798,7 +823,7 @@ function RoundFormDialog({
                 {devices.filter((d) => d.is_active).map((d) => <option key={d.id} value={String(d.id)}>{deviceName(d)}</option>)}
               </select>
               <p className="text-xs text-muted-foreground">
-                Choose which registered device sounds the “Check Due Soon” alarm for this round. Leave it on “All devices” and every device at the Site alarms. If the chosen device is removed, every device alarms again.
+                The phone that handles this round: it alarms and counts the missed checkpoints. Leave it on “All devices” for every phone. To split a round, choose a phone beside each checkpoint below. If a chosen phone is removed, every phone gets it again.
               </p>
             </div>
             <div className="lg:col-span-2">
@@ -817,6 +842,17 @@ function RoundFormDialog({
                       <label htmlFor={`cp-${cp.id}`}>{cp.name}</label>
                       {selectedCheckpointIds.includes(cp.id) && (
                         <Badge variant="outline">#{selectedCheckpointIds.indexOf(cp.id) + 1}</Badge>
+                      )}
+                      {selectedCheckpointIds.includes(cp.id) && devices.filter((d) => d.is_active).length > 1 && (
+                        <select
+                          aria-label={`Phone for ${cp.name}`}
+                          className="ml-auto h-9 max-w-44 rounded-lg border bg-background px-2 text-sm"
+                          value={timing.stopDevices[cp.id] ?? ''}
+                          onChange={(e) => setTiming({ ...timing, stopDevices: { ...timing.stopDevices, [cp.id]: e.target.value } })}
+                        >
+                          <option value="">Same as round</option>
+                          {devices.filter((d) => d.is_active).map((d) => <option key={d.id} value={String(d.id)}>{deviceName(d)}</option>)}
+                        </select>
                       )}
                     </div>
                   ))}

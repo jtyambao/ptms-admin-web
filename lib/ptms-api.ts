@@ -363,6 +363,8 @@ export type RoundStop = {
   checkpoint_name: string;
   tag_uid: string | null;
   checkpoint_status?: string;
+  // site_devices.id of the phone this checkpoint is given to (sql/065); null/absent = follows the Round.
+  site_device_id?: number | null;
 };
 
 // Dashboard details (2026-10-08).
@@ -523,6 +525,8 @@ export type SaveRoundRequest = {
   activeThru?: string | null;
   // site_devices.id of the one device that alarms; null = every device of the Site. Send it only when it changes.
   alarmSiteDeviceId?: number | null;
+  // The phone per checkpoint; only checkpoints listed here change. null = follows the Round.
+  stopDevices?: { checkpointId: number; siteDeviceId: number | null }[];
 };
 
 // Schedules visibility (branch release/dry-run-ops) — mirrors
